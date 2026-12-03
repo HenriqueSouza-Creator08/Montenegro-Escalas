@@ -398,7 +398,7 @@
             </div>
             <div id="containerPreviewRelatorio" class="hidden w-full h-40 rounded-2xl bg-cover bg-center border border-slate-200 dark:border-slate-700"></div>
           </div>
-          <button type="submit" class="btn w-full py-4 bg-blue-600 hover:bg-blue-700">Publicar Relatório & Print na Equipe</button>
+          <button type="submit" class="btn w-full py-4 bg-blue-600 hover:bg-blue-700">Enviar Relatório para Aprovação</button>
         </form>
       </div>
     </div>
@@ -409,6 +409,7 @@
         <h3 class="font-bold text-xl">Relatórios & Prints Compartilhados</h3>
         <button onclick="sincronizar()" class="text-xs font-bold text-blue-500"><i data-ic="refresh"></i> Atualizar</button>
       </div>
+      <div id="filtroRelatorios" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
       <div id="listaRelatoriosCompartilhados" class="stagger space-y-4"></div>
     </div>
 
@@ -418,7 +419,7 @@
         <div class="space-y-1">
           <span class="text-xs uppercase font-bold tracking-widest text-emerald-400">Contabilidade & Gestão Financeira</span>
           <h2 class="text-3xl font-black">Faturamento Montenegro</h2>
-          <p class="text-xs text-slate-300">Cálculo automático: R$ 5,40 por inteira e R$ 1,50 por meia.</p>
+          <p class="text-xs text-slate-300">Cálculo automático: R$ 5,40 por inteira e R$ 1,50 por meia. Só entram viagens aprovadas.</p>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="bg-white/10 p-5 rounded-2xl border border-white/10"><span class="text-2xl"><i data-ic="refresh"></i></span><div class="text-2xl font-black" id="finTotalCatracados">0</div><div class="text-[11px] text-slate-300">Total Catracados</div></div>
@@ -451,7 +452,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="bg-white/10 p-5 rounded-2xl border border-white/10"><span class="text-2xl"><i data-ic="road"></i></span><div class="text-2xl font-black" id="wrappedKm">0 KM</div><div class="text-[11px] text-slate-300">Distância Total Percorrida</div></div>
           <div class="bg-white/10 p-5 rounded-2xl border border-white/10"><span class="text-2xl"><i data-ic="star"></i></span><div class="text-xl font-black truncate" id="wrappedDestaque">—</div><div class="text-[11px] text-slate-300">Destaque (mais relatórios)</div></div>
-          <div class="bg-white/10 p-5 rounded-2xl border border-white/10"><span class="text-2xl"><i data-ic="flag"></i></span><div class="text-2xl font-black" id="wrappedEscalas">0</div><div class="text-[11px] text-slate-300">Viagens Reportadas</div></div>
+          <div class="bg-white/10 p-5 rounded-2xl border border-white/10"><span class="text-2xl"><i data-ic="flag"></i></span><div class="text-2xl font-black" id="wrappedEscalas">0</div><div class="text-[11px] text-slate-300">Viagens Aprovadas</div></div>
         </div>
         <button onclick="confetti({particleCount:120,spread:80,origin:{y:.6}})" class="btn px-8 py-3.5 bg-emerald-500 hover:bg-emerald-600"><i data-ic="sparkles"></i> Celebrar Conquistas</button>
       </div>
@@ -549,7 +550,7 @@ Object.assign(SVG_ICONS, {
     const TABELAS = {
       escalas: { cols: '*' },
       motoristas: { cols: 'id,nome,email' },
-      relatorios: { cols: 'id,created_at,autor,autor_email,linha,prefixo,catracados,meia,km,data_br,hora_br', ord: 'created_at' },
+      relatorios: { cols: 'id,created_at,autor,autor_email,linha,prefixo,catracados,meia,km,data_br,hora_br,status,codigo_aprovacao,analisado_por,analisado_em', ord: 'created_at' },
       prints: { cols: 'id,created_at,motorista,autor_email,estagio,linha,prefixo,quilometragem,data_br,hora_br', ord: 'created_at', lim: 60 },
       comunicados: { cols: '*', ord: 'created_at', lim: 100 },
       ocorrencias: { cols: '*', ord: 'created_at', lim: 200 },
@@ -739,10 +740,11 @@ Object.assign(SVG_ICONS, {
       const compacto = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 });
       const vistas = parseInt(localStorage.getItem("montenegro_notif_vistas") || "0");
       const novos = Math.max(0, db.comunicados.length - vistas);
-      const total = db.relatorios.reduce((t, r) => t + fatur(r), 0);
+      const total = db.relatorios.filter(r => statusRel(r) === 'aprovado').reduce((t, r) => t + fatur(r), 0);
+      const pend = db.relatorios.filter(r => statusRel(r) === 'pendente').length;
       const v = { escalas: db.escalas.length, colaboradores: db.motoristas.length, frota: db.frota.length,
                   comunicados: novos ? novos + ' novos' : '', ocorrencias: db.ocorrencias.length,
-                  relatorioscompartilhados: db.relatorios.length, contabilidade: total ? compacto.format(total) : '' };
+                  relatorioscompartilhados: ehAdmin() ? (pend ? pend + ' pendentes' : '') : db.relatorios.length, contabilidade: total ? compacto.format(total) : '' };
       Object.keys(v).forEach(k => {
         const el = $('bd-' + k);
         if (!el) return;
@@ -956,7 +958,7 @@ Object.assign(SVG_ICONS, {
       $("totalEscalas").textContent = db.escalas.length;
       $("totalMotoristas").textContent = db.motoristas.length;
       // só redesenha quando os dados mudaram (evita piscar a cada atualização automática)
-      const sig = Object.entries(db).map(([t, a]) => t + ':' + a.map(r => r.id + '|' + (r.nome || '')).join(',')).join(';');
+      const sig = Object.entries(db).map(([t, a]) => t + ':' + a.map(r => r.id + '|' + (r.nome || '') + '|' + (r.status || '')).join(',')).join(';');
       if (!forcar && sig === ultimaSig) return;
       ultimaSig = sig;
       $("listaMotNomes").innerHTML = db.motoristas.map(m => `<option value="${esc(m.nome)}">`).join('');
@@ -1431,13 +1433,107 @@ Object.assign(SVG_ICONS, {
         autor: nomeAtual(), autor_email: usuarioAtual.email,
         linha: $("relLinha").value.trim(), prefixo: $("relPrefixo").value.trim(),
         catracados: parseInt($("relCatracados").value) || 0, meia: parseInt($("relMeia").value) || 0,
-        km: parseFloat($("relKm").value) || 0, url_imagem: fotos.rel || null, ...agora()
-      }, e.submitter, "Relatório publicado com sucesso!");
+        km: parseFloat($("relKm").value) || 0, url_imagem: fotos.rel || null, status: 'pendente', ...agora()
+      }, e.submitter, "Relatório enviado! Aguardando aprovação do administrador.");
       if (ok) { limparForm("formRelatorioViagem", "nomeArquivoRelatorio", "containerPreviewRelatorio", "rel"); $("relMeia").value = 0; }
     });
 
+    // ===== APROVAÇÃO DE VIAGENS =====
+    let filtroRel = 'todos';
+    const statusRel = r => r.status || 'aprovado';
+
+    function gerarCodigoViagem() {
+      const alfa = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const usados = new Set(db.relatorios.map(r => r.codigo_aprovacao).filter(Boolean));
+      for (let t = 0; t < 50; t++) {
+        const b = crypto.getRandomValues(new Uint8Array(5));
+        const cod = 'MN-' + Array.from(b, x => alfa[x % alfa.length]).join('');
+        if (!usados.has(cod)) return cod;
+      }
+      return 'MN-' + Date.now().toString(36).toUpperCase().slice(-6);
+    }
+
+    async function atualizarRelatorio(id, campos) {
+      const { data, error } = await supabaseClient.from('relatorios').update(campos).eq('id', id).select('id');
+      if (!error && (!data || !data.length)) return { error: { message: 'Nenhuma linha foi atualizada (permissão do Supabase).' } };
+      return { error };
+    }
+
+    async function aprovarRelatorio(id) {
+      if (!ehAdmin()) return;
+      if (!confirm('Aprovar esta viagem e gerar o código de aprovação?')) return;
+      const a = agora();
+      let cod, error;
+      for (let t = 0; t < 3; t++) {
+        cod = gerarCodigoViagem();
+        ({ error } = await atualizarRelatorio(id, { status: 'aprovado', codigo_aprovacao: cod, analisado_por: nomeAtual(), analisado_em: a.data_br + ' ' + a.hora_br }));
+        if (!error || error.code !== '23505') break;
+      }
+      if (error) return falha('aprovar a viagem', error);
+      toast('Viagem aprovada! Código ' + cod);
+      sincronizar();
+    }
+
+    async function recusarRelatorio(id) {
+      if (!ehAdmin()) return;
+      if (!confirm('Recusar esta viagem?')) return;
+      const a = agora();
+      const { error } = await atualizarRelatorio(id, { status: 'recusado', codigo_aprovacao: null, analisado_por: nomeAtual(), analisado_em: a.data_br + ' ' + a.hora_br });
+      if (error) return falha('recusar a viagem', error);
+      toast('Viagem recusada');
+      sincronizar();
+    }
+
+    async function reabrirRelatorio(id) {
+      if (!ehAdmin()) return;
+      if (!confirm('Voltar esta viagem para "Pendente"? O código atual será apagado.')) return;
+      const { error } = await atualizarRelatorio(id, { status: 'pendente', codigo_aprovacao: null, analisado_por: null, analisado_em: null });
+      if (error) return falha('reabrir a viagem', error);
+      toast('Viagem voltou para pendente');
+      sincronizar();
+    }
+
+    function setFiltroRel(f) { filtroRel = f; limRel = 40; renderizarRelatoriosCompartilhados(); observarLazy(); }
+
+    function renderizarFiltroRel() {
+      const el = $("filtroRelatorios"); if (!el) return;
+      const cont = s => db.relatorios.filter(r => statusRel(r) === s).length;
+      const ops = [['todos', 'Todos', db.relatorios.length], ['pendente', 'Pendentes', cont('pendente')], ['aprovado', 'Aprovadas', cont('aprovado')], ['recusado', 'Recusadas', cont('recusado')]];
+      el.innerHTML = ops.map(([k, t, n]) => `<button type="button" onclick="setFiltroRel('${k}')" class="px-3.5 py-2 rounded-full text-[11px] font-bold shrink-0 transition-all active:scale-95 ${filtroRel === k ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}">${t} (${n})</button>`).join('');
+    }
+
+    function blocoStatusRel(r) {
+      const s = statusRel(r);
+      const adm = ehAdmin();
+      const btnReabrir = adm ? `<button type="button" onclick="reabrirRelatorio('${r.id}')" class="del"><i data-ic="refresh"></i> Reabrir</button>` : '';
+      const quem = (r.analisado_por ? ' por ' + esc(r.analisado_por) : '') + (r.analisado_em ? ' • ' + esc(r.analisado_em) : '');
+      if (s === 'aprovado') return `
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 p-3 rounded-2xl text-xs">
+            <span class="font-bold"><i data-ic="check"></i> Viagem aprovada${quem}</span>
+            <span class="flex items-center gap-2">
+              ${r.codigo_aprovacao ? `<span class="font-mono font-black tracking-wider bg-white dark:bg-slate-900 px-3 py-1 rounded-xl border border-emerald-200 dark:border-emerald-800"><i data-ic="ticket"></i> ${esc(r.codigo_aprovacao)}</span>` : ''}
+              ${btnReabrir}
+            </span>
+          </div>`;
+      if (s === 'recusado') return `
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 p-3 rounded-2xl text-xs">
+            <span class="font-bold"><i data-ic="x"></i> Viagem recusada${quem}</span>
+            ${btnReabrir}
+          </div>`;
+      return `
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 p-3 rounded-2xl text-xs">
+            <span class="font-bold"><i data-ic="clock"></i> Aguardando aprovação</span>
+            ${adm ? `<span class="flex items-center gap-2">
+              <button type="button" onclick="aprovarRelatorio('${r.id}')" class="btn px-4 py-2 bg-emerald-500 hover:bg-emerald-600"><i data-ic="check"></i> Aprovar</button>
+              <button type="button" onclick="recusarRelatorio('${r.id}')" class="btn px-4 py-2 bg-red-500 hover:bg-red-600"><i data-ic="x"></i> Recusar</button>
+            </span>` : ''}
+          </div>`;
+    }
+
     function renderizarRelatoriosCompartilhados() {
-      let html = db.relatorios.slice(0, limRel).map(r => `
+      renderizarFiltroRel();
+      const listaRel = db.relatorios.filter(r => filtroRel === 'todos' || statusRel(r) === filtroRel);
+      let html = listaRel.slice(0, limRel).map(r => `
         <div class="card p-6 space-y-4">
           <div class="flex justify-between items-center border-b border-slate-100 dark:border-slate-700 pb-2 gap-2">
             <div>
@@ -1452,6 +1548,7 @@ Object.assign(SVG_ICONS, {
             <div><i data-ic="road"></i> KM: <strong>${r.km || 0}</strong></div>
             <div><i data-ic="wallet"></i> <strong class="text-emerald-500">${brl(fatur(r))}</strong></div>
           </div>
+          ${blocoStatusRel(r)}
           ${imgLazy('relatorios', r.id, 'url_imagem', 'w-full max-h-80 object-contain rounded-2xl border dark:border-slate-700 bg-slate-50 dark:bg-slate-900', 'Print da viagem', 'h-48')}
         </div>`).join('');
 
@@ -1460,7 +1557,7 @@ Object.assign(SVG_ICONS, {
         const k = [p.autor_email, p.data_br, p.linha, p.prefixo].join('|');
         (grupos[k] = grupos[k] || { motorista: p.motorista, data: p.data_br, linha: p.linha, prefixo: p.prefixo, km: p.quilometragem, itens: [] }).itens.push(p);
       });
-      html += Object.values(grupos).map(g => `
+      html += (filtroRel !== 'todos' ? [] : Object.values(grupos)).map(g => `
         <div class="card p-6 space-y-4">
           <div class="flex flex-col sm:flex-row justify-between sm:items-center gap-2 border-b border-slate-100 dark:border-slate-700 pb-3">
             <div>
@@ -1482,7 +1579,7 @@ Object.assign(SVG_ICONS, {
           </div>
         </div>`).join('');
 
-      if (db.relatorios.length > limRel) html += `<div class="text-center"><button type="button" onclick="limRel += 40; renderizarRelatoriosCompartilhados(); observarLazy();" class="btn px-5 py-2.5 bg-slate-700 hover:bg-slate-800">Ver mais relatórios (${db.relatorios.length - limRel})</button></div>`;
+      if (listaRel.length > limRel) html += `<div class="text-center"><button type="button" onclick="limRel += 40; renderizarRelatoriosCompartilhados(); observarLazy();" class="btn px-5 py-2.5 bg-slate-700 hover:bg-slate-800">Ver mais relatórios (${listaRel.length - limRel})</button></div>`;
       $("listaRelatoriosCompartilhados").innerHTML = html || `${vazio('camera','Nada compartilhado ainda','Relatórios e prints de viagem postados pela equipe aparecem aqui.')}`;
     }
 
@@ -1491,7 +1588,7 @@ Object.assign(SVG_ICONS, {
       let inteira = 0, meia = 0, km = 0, total = 0;
       const meses = {};
       const porMotorista = {};
-      db.relatorios.forEach(r => {
+      db.relatorios.filter(r => statusRel(r) === 'aprovado').forEach(r => {
         inteira += r.catracados || 0; meia += r.meia || 0; km += Number(r.km) || 0;
         const f = fatur(r); total += f;
         const mes = (r.created_at || '').slice(0, 7);
@@ -1508,7 +1605,7 @@ Object.assign(SVG_ICONS, {
       $("finFaturamentoAnual").textContent = brl(media * 12);
 
       $("wrappedKm").textContent = km.toFixed(1) + " KM";
-      $("wrappedEscalas").textContent = db.relatorios.length;
+      $("wrappedEscalas").textContent = db.relatorios.filter(r => statusRel(r) === 'aprovado').length;
       const top = Object.entries(porMotorista).sort((a, b) => b[1] - a[1])[0];
       $("wrappedDestaque").textContent = top ? top[0] : (db.motoristas[0] ? db.motoristas[0].nome : "—");
     }
@@ -1522,6 +1619,98 @@ Object.assign(SVG_ICONS, {
 
     aplicarSessao();
   </script>
+<!-- ===== NOTIFICAÇÕES PUSH — cole este bloco inteiro logo ANTES de </body> no index.html ===== -->
+<div id="bannerPush" style="display:none" class="fixed inset-x-4 bottom-24 z-[60] mx-auto max-w-sm card p-4 shadow-xl flex items-center gap-3">
+  <div class="text-xs flex-1 min-w-0">
+    <strong class="block">Ativar notificações?</strong>
+    <span id="bannerPushTxt" class="text-slate-400">Receba avisos e escalas no celular, mesmo com o app fechado.</span>
+  </div>
+  <button type="button" id="btnPushAtivar" class="btn px-4 py-2.5 bg-blue-600 hover:bg-blue-700">Ativar</button>
+  <button type="button" id="btnPushFechar" class="text-slate-400 text-lg px-1" aria-label="Fechar">×</button>
+</div>
+
+<script>
+(function () {
+  // >>> TROQUE pela sua chave PÚBLICA VAPID (a privada NUNCA vai no HTML) <<<
+  var VAPID_PUBLIC_KEY = 'BDWzpXjP27bOy3BnoOrfWE4Kqlpjv7ARMZ0RCk5MIN9TcqVyPiHDk2y0XgbNmocsGKy4EaMKqABIhEk6ldyzuEQ';
+
+  var suportado = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  var instalado = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  var banner = document.getElementById('bannerPush');
+  var txt = document.getElementById('bannerPushTxt');
+  var btnAtivar = document.getElementById('btnPushAtivar');
+  var ultimoEmail = null;
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('SW falhou', e); });
+  }
+
+  function urlBase64ToUint8Array(b64) {
+    var pad = '='.repeat((4 - b64.length % 4) % 4);
+    var raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  async function salvarInscricao() {
+    try {
+      var reg = await navigator.serviceWorker.ready;
+      var sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+        });
+      }
+      var j = sub.toJSON();
+      var r = await supabaseClient.rpc('registrar_push', {
+        p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth,
+        p_email: usuarioAtual.email, p_cargo: usuarioAtual.cargo || null
+      });
+      if (r.error) console.warn('registrar_push', r.error);
+      return !r.error;
+    } catch (e) { console.warn('push', e); return false; }
+  }
+
+  function mostrar(msg, comBotao) {
+    txt.textContent = msg;
+    btnAtivar.style.display = comBotao ? '' : 'none';
+    banner.style.display = 'flex';
+  }
+
+  function dispensado() { return localStorage.getItem('montenegro_push_dispensado') === '1'; }
+
+  async function avaliar() {
+    if (!usuarioAtual) { ultimoEmail = null; banner.style.display = 'none'; return; }
+    if (ultimoEmail === usuarioAtual.email) return;
+    ultimoEmail = usuarioAtual.email;
+
+    if (!suportado) {
+      if (ios && !instalado && !dispensado())
+        mostrar('No iPhone: toque em Compartilhar › "Adicionar à Tela de Início" e abra o app por lá para receber notificações.', false);
+      return;
+    }
+    if (Notification.permission === 'granted') { salvarInscricao(); return; }   // atualiza o e-mail do aparelho
+    if (Notification.permission === 'default' && !dispensado()) mostrar('Receba avisos e escalas no celular, mesmo com o app fechado.', true);
+  }
+
+  btnAtivar.addEventListener('click', async function () {
+    var perm = await Notification.requestPermission();
+    banner.style.display = 'none';
+    if (perm === 'granted' && await salvarInscricao() && typeof toast === 'function') toast('Notificações ativadas!');
+  });
+
+  document.getElementById('btnPushFechar').addEventListener('click', function () {
+    localStorage.setItem('montenegro_push_dispensado', '1');
+    banner.style.display = 'none';
+  });
+
+  setInterval(avaliar, 2000);   // espera o login acontecer
+})();
+</script>
+
 </body>
 <style>
 #crachaOverlay{display:none;position:fixed;inset:0;z-index:90;flex-direction:column;align-items:center;justify-content:center;gap:1.25rem;background:rgba(15,23,42,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
