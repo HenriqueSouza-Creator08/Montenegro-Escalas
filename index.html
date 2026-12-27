@@ -1783,4 +1783,153 @@ Object.assign(SVG_ICONS, {
   }).observe(status, { childList: true, characterData: true, subtree: true });
 })();
 </script>
+<!-- ===== OS, PAINEL DO DIA E CHAMADO ===== -->
+<style>
+.os{border-left:8px solid var(--c,#94a3b8)}
+.bt{padding:.6rem .8rem;border-radius:.8rem;font-size:.7rem;font-weight:800;color:#fff}
+.verde{background:#059669}.amarelo{background:#facc15;color:#422006}.vermelho{background:#dc2626}.cinza{background:#475569}
+#telaChamado{display:none;position:fixed;inset:0;z-index:95;align-items:center;justify-content:center;padding:1.5rem;background:rgba(127,29,29,.94);color:#fff;text-align:center}
+</style>
+<div id="telaChamado"></div>
+<script>
+(function () {
+  TABELAS.ordens = { cols: '*', ord: 'created_at', lim: 200 };
+  TABELAS.chamados = { cols: '*', ord: 'created_at', lim: 100 };
+  db.ordens = []; db.chamados = [];
+
+  const ST = {
+    pendente:   ['Pendente', '#94a3b8'],
+    liberado:   ['Pode rodar', '#059669'],
+    manutencao: ['Na oficina', '#facc15'],
+    parado:     ['PT / grave', '#dc2626'],
+    resolvido:  ['Resolvido', '#2563eb']
+  };
+  const PROBLEMAS = ['Falta de potência', 'Batida', 'Motor fumaçando', 'Freio', 'Pneu', 'Luzes', 'Elevador', 'Limpeza', 'Outro'];
+
+  $('appConteudo').querySelector('footer').insertAdjacentHTML('beforebegin', `
+  <div id="abaOs" class="aba-conteudo hidden space-y-4">
+    <h3 class="font-bold text-xl">Ordens de Serviço (OS)</h3>
+    <form id="formOs" class="card p-5 space-y-3 max-w-2xl">
+      <input id="osCarro" class="inp" placeholder="Carro / prefixo (Ex: 04430)" required>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">${PROBLEMAS.map(p => `<label class="flex items-center gap-2"><input type="checkbox" name="osProb" value="${p}"> ${p}</label>`).join('')}</div>
+      <textarea id="osTexto" class="inp" rows="3" placeholder="Conte o que aconteceu..." required></textarea>
+      <button class="btn w-full py-3.5 bg-blue-600">Abrir OS</button>
+    </form>
+    <div id="listaOs" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+  </div>
+  <div id="abaPainel" class="aba-conteudo hidden space-y-4"></div>`);
+
+  // Campo de carro na ocorrência: se preencher, também abre OS
+  $('textoOcorrencia').insertAdjacentHTML('beforebegin', '<input id="ocCarro" class="inp" placeholder="Carro (preencha se for defeito: vai para a OS)">');
+
+  function novaOs(carro, problema, descricao, btn) {
+    return inserir('ordens', { carro, problema, descricao, autor: nomeAtual(), autor_email: usuarioAtual.email, status: 'pendente', ...agora() }, btn, 'OS enviada para a administração');
+  }
+  $('formOcorrencia').addEventListener('submit', () => {
+    const carro = $('ocCarro').value.trim(), txt = $('textoOcorrencia').value.trim();
+    if (carro && txt) { $('ocCarro').value = ''; novaOs(carro, 'Ocorrência', txt); }
+  });
+  $('formOs').addEventListener('submit', async e => {
+    e.preventDefault();
+    const probs = [...document.querySelectorAll('[name=osProb]:checked')].map(c => c.value).join(', ');
+    if (await novaOs($('osCarro').value.trim(), probs || 'Outro', $('osTexto').value.trim(), e.submitter)) $('formOs').reset();
+  });
+
+  window.mudarOs = async (id, status) => {
+    if (!ehAdmin()) return;
+    const { error } = await supabaseClient.from('ordens').update({ status, analisado_por: nomeAtual() }).eq('id', id);
+    if (error) return falha('atualizar OS', error);
+    toast('OS: ' + ST[status][0]); sincronizar();
+  };
+
+  function renderOs() {
+    const botao = (o, s, cor, t) => `<button class="bt ${cor}" onclick="mudarOs('${o.id}','${s}')">${t}</button>`;
+    $('listaOs').innerHTML = db.ordens.map(o => { const s = ST[o.status] || ST.pendente; return `
+      <div class="card os p-5 space-y-2" style="--c:${s[1]}">
+        <div class="flex justify-between gap-2"><strong>Carro ${esc(o.carro)}</strong><span class="text-xs font-black">${s[0]}</span></div>
+        <div class="text-xs font-bold">${esc(o.problema)}</div>
+        <p class="text-xs">${esc(o.descricao)}</p>
+        <div class="text-[10px] text-slate-400">${esc(o.autor)} em ${esc(o.data_br)} às ${esc(o.hora_br)}${o.analisado_por ? '. Analisado por ' + esc(o.analisado_por) : ''}</div>
+        ${ehAdmin() && o.status !== 'resolvido' ? `<div class="flex flex-wrap gap-2">
+          ${botao(o, 'liberado', 'verde', 'Pode rodar')}${botao(o, 'manutencao', 'amarelo', 'Manutenção')}${botao(o, 'parado', 'vermelho', 'PT / grave')}${botao(o, 'resolvido', 'cinza', 'Resolvido')}</div>` : ''}
+      </div>`; }).join('') || '<div class="vazio">Nenhuma OS aberta.</div>';
+  }
+
+  function renderPainel() {
+    const el = $('abaPainel');
+    if (!ehAdmin()) { el.innerHTML = ''; return; }
+    const hoje = agora().data_br, iso = new Date().toLocaleDateString('en-CA');
+    const escalas = db.escalas.filter(escalaDeHoje);
+    const grupos = { 'Em serviço': [], 'No almoço': [], 'Faltou / ainda não bateu': [], 'Justificou falta': [], 'Encerrou': [], 'Sem escala hoje': [] };
+    const carros = [];
+    db.motoristas.forEach(m => {
+      const email = semAcento(m.email);
+      const u = db.pontos.find(p => semAcento(p.autor_email) === email && p.data_br === hoje);
+      const esc_ = escalas.filter(e => semAcento(e.motorista) === semAcento(m.nome));
+      let g;
+      if (u) g = u.tipo === 'Fim de Turno' ? 'Encerrou' : u.tipo === 'Saída para Almoço' ? 'No almoço' : 'Em serviço';
+      else if (db.justificativas.some(j => semAcento(j.autor_email) === email && j.data_falta === iso)) g = 'Justificou falta';
+      else g = esc_.length ? 'Faltou / ainda não bateu' : 'Sem escala hoje';
+      if (g === 'Em serviço' || g === 'No almoço') esc_.forEach(e => carros.push([e.prefixo, e.linha, m.nome]));
+      const c = db.chamados.find(c => c.motorista_email === m.email && c.data_br === hoje);
+      grupos[g].push(`<div class="flex items-center justify-between gap-2 text-xs py-1">
+        <span><strong>${esc(m.nome)}</strong>${u ? ' <span class="text-slate-400">' + esc(u.hora_br) + '</span>' : ''}${c ? '<span class="block text-[10px] text-slate-400">' + (c.status === 'visto' ? 'Viu o chamado' : 'Chamado enviado') + '</span>' : ''}</span>
+        <button class="bt vermelho" data-chamar="${esc(m.email)}">Chamar</button></div>`);
+    });
+    el.innerHTML = '<h3 class="font-bold text-xl">Painel do Dia</h3>' +
+      '<div class="card p-5"><h4 class="font-bold text-sm mb-2">Carros em operação (' + carros.length + ')</h4>' +
+      (carros.map(c => `<div class="text-xs py-1"><strong>Carro ${esc(c[0])}</strong>, linha ${esc(c[1])}, ${esc(c[2])}</div>`).join('') || '<div class="text-xs text-slate-400">Nenhum agora.</div>') + '</div>' +
+      '<div class="grid md:grid-cols-2 gap-4">' + Object.entries(grupos).map(([t, l]) =>
+        `<div class="card p-5"><h4 class="font-bold text-sm mb-2">${t} (${l.length})</h4>${l.join('')}</div>`).join('') + '</div>';
+  }
+
+  $('abaPainel').addEventListener('click', async e => {
+    const b = e.target.closest('[data-chamar]');
+    if (!b || !ehAdmin()) return;
+    const m = db.motoristas.find(x => x.email === b.dataset.chamar);
+    const msg = prompt('Mensagem para ' + m.nome, 'Precisamos de você. Entre em contato com a administração.');
+    if (msg) await inserir('chamados', { motorista: m.nome, motorista_email: m.email, mensagem: msg, status: 'aberto', ...agora() }, b, 'Chamado enviado');
+  });
+
+  // Aviso em tela cheia no aparelho do motorista
+  let chamadoAtual = null;
+  async function verChamado() {
+    const tela = $('telaChamado');
+    if (!usuarioAtual || ehAdmin()) { tela.style.display = 'none'; chamadoAtual = null; return; }
+    const { data } = await supabaseClient.from('chamados').select('*').eq('motorista_email', usuarioAtual.email).eq('status', 'aberto').limit(1);
+    const c = data && data[0];
+    if (!c) { tela.style.display = 'none'; chamadoAtual = null; return; }
+    if (chamadoAtual === c.id) return;
+    chamadoAtual = c.id;
+    tela.innerHTML = `<div class="space-y-4 max-w-sm"><h2 class="text-2xl font-black">A administração está chamando você</h2><p>${esc(c.mensagem)}</p><button id="btnCiente" class="bt verde" style="font-size:1rem">Estou ciente</button></div>`;
+    tela.style.display = 'flex';
+    if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
+    $('btnCiente').onclick = async () => {
+      const { error } = await supabaseClient.from('chamados').update({ status: 'visto' }).eq('id', c.id);
+      if (error) return falha('confirmar chamado', error);
+      tela.style.display = 'none';
+    };
+  }
+  setInterval(verChamado, 10000);
+
+  // Menu
+  function item(k, icone, titulo) {
+    MENU.push({ k, i: icone, t: titulo });
+    $('menuLateral').insertAdjacentHTML('beforeend', `<a class="pitem" data-k="${k}" data-t="${titulo}" onclick="trocarAbaGeral('${k}')"><span class="chip" data-rail="${k}">${svgIcon(icone)}</span><span class="flex-1 text-sm font-semibold">${titulo}</span></a>`);
+    $('railItens').insertAdjacentHTML('beforeend', `<button data-rail="${k}" onclick="trocarAbaGeral('${k}')" class="chip" title="${titulo}">${svgIcon(icone)}</button>`);
+  }
+  item('os', 'alert', 'Ordem de Serviço');
+  item('painel', 'chart', 'Painel do Dia');
+
+  const original = renderTudo;
+  let sigPainel = '';
+  window.renderTudo = function (forcar) {
+    original(forcar);
+    document.querySelectorAll('[data-k="painel"],[data-rail="painel"]').forEach(x => x.style.display = ehAdmin() ? '' : 'none');
+    const sig = JSON.stringify([ehAdmin(), agora().data_br, db.ordens, db.chamados, db.pontos.map(p => p.id), db.escalas.map(e => e.id), db.motoristas.length, db.justificativas.length]);
+    if (sig !== sigPainel) { sigPainel = sig; renderOs(); renderPainel(); }
+  };
+  sincronizar(); verChamado();
+})();
+</script>
 </html>
