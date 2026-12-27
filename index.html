@@ -459,7 +459,7 @@
     </div>
 
     <footer class="mt-12 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4 pb-8">
-      <div class="font-semibold">Viação Montenegro • Versão do App: <strong>v2.6.1</strong></div>
+      <div class="font-semibold">Viação Montenegro • Versão do App: <strong>v2.7.1</strong></div>
       <div class="flex items-center gap-4">
         <a href="https://www.instagram.com/grupo.souza_/" target="_blank" rel="noopener" class="hover:text-blue-500 font-bold"><i data-ic="camera"></i> Instagram da Empresa</a><span>•</span>
         <a href="https://chat.whatsapp.com/FrHcSQKZ8ST77B0c5vTXJP" target="_blank" rel="noopener" class="hover:text-emerald-500 font-bold"><i data-ic="chat"></i> Grupo do WhatsApp</a>
@@ -1868,7 +1868,9 @@ html.dark,html.dark body,.dark #telaLogin,.dark #telaCarregamento{background:#00
     if (!c) return;
     const el = document.createElement('div');
     el.className = 'carimbo';
-    el.innerHTML = `<span style="color:${c[1]}">${c[0]}</span>`;
+    el.innerHTML = status === 'parado'
+      ? '<svg width="260" height="190" viewBox="0 0 260 190" role="img" aria-label="Ônibus quebrado"><rect width="260" height="190" rx="24" fill="#fff"/><g fill="#94a3b8"><circle cx="212" cy="52" r="11"/><circle cx="226" cy="36" r="14"/><circle cx="208" cy="22" r="9"/></g><g transform="rotate(6 125 110)"><rect x="35" y="62" width="180" height="78" rx="14" fill="#2d5a27"/><g fill="#bae6fd"><rect x="48" y="74" width="34" height="28" rx="4"/><rect x="90" y="74" width="34" height="28" rx="4"/><rect x="132" y="74" width="34" height="28" rx="4"/><rect x="176" y="74" width="30" height="36" rx="4"/></g><path d="M180 78l10 12-7 5 12 13M190 90l13-6M55 76l12 14-6 10" fill="none" stroke="#0f172a" stroke-width="2"/><path d="M120 112l12 8-8 7 14 6" fill="none" stroke="#0f172a" stroke-width="3"/><rect x="35" y="116" width="72" height="6" fill="#88b822"/><circle cx="72" cy="142" r="17" fill="#111827"/><circle cx="72" cy="142" r="6" fill="#94a3b8"/><circle cx="176" cy="140" r="12" fill="#cbd5e1"/></g><ellipse cx="226" cy="170" rx="19" ry="8" fill="#111827"/><ellipse cx="226" cy="169" rx="6" ry="2.5" fill="#94a3b8"/></svg>'
+      : `<span style="color:${c[1]}">${c[0]}</span>`;
     document.body.appendChild(el);
     if (navigator.vibrate) navigator.vibrate(80);
     setTimeout(() => el.remove(), 1600);
@@ -1964,6 +1966,113 @@ html.dark,html.dark body,.dark #telaLogin,.dark #telaCarregamento{background:#00
     if (sig !== sigPainel) { sigPainel = sig; renderOs(); renderPainel(); }
   };
   sincronizar(); verChamado();
+})();
+</script>
+<script>
+(function () {
+  $('abaContabilidade').insertAdjacentHTML('afterbegin', '<button type="button" id="btnImgFat" class="btn px-5 py-3 bg-emerald-600">Baixar imagem (JPEG)</button>');
+  const botao = $('btnImgFat');
+  botao.addEventListener('click', async () => {
+    if (!ehAdmin()) return;
+    const aprov = db.relatorios.filter(r => statusRel(r) === 'aprovado');
+    if (!aprov.length) return alert('Ainda não há viagens aprovadas.');
+    const soma = {}, meses = {};
+    aprov.forEach(r => {
+      const k = r.autor_email || r.autor;
+      soma[k] = soma[k] || { nome: r.autor || k, email: r.autor_email, valor: 0, viagens: 0 };
+      soma[k].valor += fatur(r); soma[k].viagens++;
+      const d = String(r.data_br || '').split('/');
+      if (d.length === 3) { const m = d[2] + '-' + d[1]; meses[m] = (meses[m] || 0) + fatur(r); }
+    });
+    const top = Object.values(soma).sort((a, b) => b.valor - a.valor).slice(0, 3);
+    const total = aprov.reduce((t, r) => t + fatur(r), 0);
+    const passageiros = aprov.reduce((t, r) => t + (r.catracados || 0) + (r.meia || 0), 0);
+
+    botao.disabled = true;
+    const fotosTop = await Promise.all(top.map(async p => {
+      const { data } = await supabaseClient.from('motoristas').select('foto').eq('email', p.email).limit(1);
+      const src = data && data[0] && data[0].foto;
+      if (!src) return null;
+      return new Promise(res => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => res(img); img.onerror = () => res(null);
+        img.src = src;
+      });
+    }));
+    botao.disabled = false;
+
+    const c = document.createElement('canvas'); c.width = 1080; c.height = 1500;
+    const x = c.getContext('2d');
+    const texto = (t, px, y, tam, cor, peso = 700, alinh = 'left', max) => {
+      x.fillStyle = cor; x.textAlign = alinh;
+      x.font = `${peso} ${tam}px system-ui, sans-serif`;
+      x.fillText(t, px, y, max);
+    };
+    const caixa = (px, y, w, h, cor, r = 24) => {
+      x.fillStyle = cor; x.beginPath();
+      x.moveTo(px + r, y);
+      x.arcTo(px + w, y, px + w, y + h, r); x.arcTo(px + w, y + h, px, y + h, r);
+      x.arcTo(px, y + h, px, y, r); x.arcTo(px, y, px + w, y, r);
+      x.fill();
+    };
+
+    caixa(0, 0, 1080, 1500, '#0b0f19', 0);
+    caixa(0, 0, 1080, 14, '#88b822', 0);
+    texto('VIAÇÃO MONTENEGRO', 60, 100, 48, '#fff', 900);
+    texto('Relatório de faturamento, ' + agora().data_br, 60, 145, 28, '#94a3b8', 500);
+
+    [['Faturamento total', brl(total), '#34d399'], ['Viagens aprovadas', String(aprov.length), '#fff'], ['Passageiros', passageiros.toLocaleString('pt-BR'), '#fff']]
+      .forEach((k, i) => {
+        const px = 60 + i * 328;
+        caixa(px, 185, 304, 150, '#151b2b');
+        texto(k[0], px + 24, 232, 24, '#94a3b8', 500);
+        texto(k[1], px + 24, 298, 44, k[2], 900, 'left', 256);
+      });
+
+    texto('Top ' + top.length + ' em faturamento', 60, 405, 34, '#fff', 900);
+    const cores = ['#facc15', '#cbd5e1', '#d97706'];
+    top.forEach((p, i) => {
+      const y = 435 + i * 180, cy = y + 80;
+      caixa(60, y, 960, 160, '#151b2b');
+      texto((i + 1) + 'º', 108, cy + 14, 40, cores[i], 900, 'center');
+      x.save();
+      x.beginPath(); x.arc(220, cy, 58, 0, Math.PI * 2); x.clip();
+      caixa(162, cy - 58, 116, 116, '#27303f', 0);
+      const f = fotosTop[i];
+      if (f) {
+        const l = Math.min(f.width, f.height);
+        x.drawImage(f, (f.width - l) / 2, (f.height - l) / 2, l, l, 162, cy - 58, 116, 116);
+      } else texto(p.nome.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase(), 220, cy + 15, 42, '#fff', 900, 'center');
+      x.restore();
+      x.strokeStyle = cores[i]; x.lineWidth = 5;
+      x.beginPath(); x.arc(220, cy, 61, 0, Math.PI * 2); x.stroke();
+      texto(p.nome, 310, y + 58, 34, '#fff', 800, 'left', 420);
+      texto(brl(p.valor), 990, y + 58, 34, '#34d399', 900, 'right', 250);
+      caixa(310, y + 82, 680, 18, '#27303f', 9);
+      caixa(310, y + 82, Math.max(18, 680 * p.valor / (top[0].valor || 1)), 18, cores[i], 9);
+      texto(p.viagens + (p.viagens === 1 ? ' viagem' : ' viagens') + ', ' + (total ? p.valor / total * 100 : 0).toFixed(1).replace('.', ',') + '% do total', 310, y + 136, 24, '#94a3b8', 500);
+    });
+
+    const ult = Object.keys(meses).sort().slice(-6);
+    const maior = Math.max(1, ...ult.map(m => meses[m]));
+    texto('Faturamento por mês', 60, 1030, 34, '#fff', 900);
+    caixa(60, 1060, 960, 380, '#151b2b');
+    const larg = 920 / Math.max(1, ult.length);
+    ult.forEach((m, i) => {
+      const meio = 80 + larg * i + larg / 2, h = Math.max(8, 240 * meses[m] / maior);
+      caixa(meio - 45, 1380 - h, 90, h, '#88b822', Math.min(10, h / 2));
+      texto(brl(meses[m]), meio, 1365 - h, 22, '#fff', 800, 'center', larg - 8);
+      texto(m.slice(5) + '/' + m.slice(2, 4), meio, 1418, 24, '#94a3b8', 500, 'center');
+    });
+    texto('Somente viagens aprovadas', 540, 1478, 22, '#64748b', 500, 'center');
+
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/jpeg', 0.92);
+    a.download = 'faturamento-montenegro.jpeg';
+    a.click();
+  });
+  setInterval(() => { botao.style.display = ehAdmin() ? '' : 'none'; }, 1000);
 })();
 </script>
 </html>
