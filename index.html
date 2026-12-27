@@ -459,7 +459,7 @@
     </div>
 
     <footer class="mt-12 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4 pb-8">
-      <div class="font-semibold">Viação Montenegro • Versão do App: <strong>v2.5.0</strong></div>
+      <div class="font-semibold">Viação Montenegro • Versão do App: <strong>v2.5.1</strong></div>
       <div class="flex items-center gap-4">
         <a href="https://www.instagram.com/grupo.souza_/" target="_blank" rel="noopener" class="hover:text-blue-500 font-bold"><i data-ic="camera"></i> Instagram da Empresa</a><span>•</span>
         <a href="https://chat.whatsapp.com/FrHcSQKZ8ST77B0c5vTXJP" target="_blank" rel="noopener" class="hover:text-emerald-500 font-bold"><i data-ic="chat"></i> Grupo do WhatsApp</a>
@@ -1852,6 +1852,7 @@ Object.assign(SVG_ICONS, {
         <div class="text-xs font-bold">${esc(o.problema)}</div>
         <p class="text-xs">${esc(o.descricao)}</p>
         <div class="text-[10px] text-slate-400">${esc(o.autor)} em ${esc(o.data_br)} às ${esc(o.hora_br)}${o.analisado_por ? '. Analisado por ' + esc(o.analisado_por) : ''}</div>
+        ${ehAdmin() ? `<button class="del" onclick="remover('ordens','${o.id}','Excluir esta OS? Não dá para desfazer.')">${svgIcon('trash')} Excluir OS</button>` : ''}
         ${ehAdmin() && o.status !== 'resolvido' ? `<div class="flex flex-wrap gap-2">
           ${botao(o, 'liberado', 'verde', 'Pode rodar')}${botao(o, 'manutencao', 'amarelo', 'Manutenção')}${botao(o, 'parado', 'vermelho', 'PT / grave')}${botao(o, 'resolvido', 'cinza', 'Resolvido')}</div>` : ''}
       </div>`; }).join('') || '<div class="vazio">Nenhuma OS aberta.</div>';
