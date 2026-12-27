@@ -459,7 +459,7 @@
     </div>
 
     <footer class="mt-12 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4 pb-8">
-      <div class="font-semibold">Viação Montenegro • Versão do App: <strong>v2.4.1</strong></div>
+      <div class="font-semibold">Viação Montenegro • Versão do App: <strong>v2.5.0</strong></div>
       <div class="flex items-center gap-4">
         <a href="https://www.instagram.com/grupo.souza_/" target="_blank" rel="noopener" class="hover:text-blue-500 font-bold"><i data-ic="camera"></i> Instagram da Empresa</a><span>•</span>
         <a href="https://chat.whatsapp.com/FrHcSQKZ8ST77B0c5vTXJP" target="_blank" rel="noopener" class="hover:text-emerald-500 font-bold"><i data-ic="chat"></i> Grupo do WhatsApp</a>
@@ -834,7 +834,9 @@ Object.assign(SVG_ICONS, {
       if (lembrar) localStorage.setItem("montenegro_ultimo_email", email); else localStorage.removeItem("montenegro_ultimo_email");
 
       if (tipo === "admin") {
-        if (!email.includes(".admin@montenegro.com") || senha !== "admin123") {
+        const { data: admOk, error: admErro } = await supabaseClient.rpc('login_admin', { p_senha: senha });
+        if (admErro) return falha('fazer login', admErro);
+        if (!email.endsWith(".admin@montenegro.com") || admOk !== true) {
           alert("Credenciais de Administrador incorretas!");
           return;
         }
