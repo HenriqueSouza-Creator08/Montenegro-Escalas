@@ -459,7 +459,7 @@
     </div>
 
     <footer class="mt-12 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4 pb-8">
-      <div class="font-semibold">Viação Montenegro • Versão do App: <strong>v2.5.1</strong></div>
+      <div class="font-semibold">Viação Montenegro • Versão do App: <strong>v2.6.1</strong></div>
       <div class="flex items-center gap-4">
         <a href="https://www.instagram.com/grupo.souza_/" target="_blank" rel="noopener" class="hover:text-blue-500 font-bold"><i data-ic="camera"></i> Instagram da Empresa</a><span>•</span>
         <a href="https://chat.whatsapp.com/FrHcSQKZ8ST77B0c5vTXJP" target="_blank" rel="noopener" class="hover:text-emerald-500 font-bold"><i data-ic="chat"></i> Grupo do WhatsApp</a>
@@ -1791,6 +1791,25 @@ Object.assign(SVG_ICONS, {
 .bt{padding:.6rem .8rem;border-radius:.8rem;font-size:.7rem;font-weight:800;color:#fff}
 .verde{background:#059669}.amarelo{background:#facc15;color:#422006}.vermelho{background:#dc2626}.cinza{background:#475569}
 #telaChamado{display:none;position:fixed;inset:0;z-index:95;align-items:center;justify-content:center;padding:1.5rem;background:rgba(127,29,29,.94);color:#fff;text-align:center}
+.carimbo{position:fixed;inset:0;z-index:96;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.carimbo span{padding:.6rem 1.4rem;border:6px double currentColor;border-radius:1rem;background:#fff;font-size:2.2rem;font-weight:900;transform:rotate(-12deg);animation:bater .45s cubic-bezier(.2,.9,.3,1.2) both}
+@keyframes bater{from{opacity:0;transform:scale(3) rotate(-30deg)}to{opacity:1;transform:scale(1) rotate(-12deg)}}
+.sirene{width:4.5rem;height:3rem;margin:0 auto;border-radius:3rem 3rem .4rem .4rem;background:#ef4444;animation:sirene 1s steps(1) infinite}
+@keyframes sirene{0%{background:#ef4444;box-shadow:-2rem 0 2.5rem #ef4444}50%{background:#3b82f6;box-shadow:2rem 0 2.5rem #3b82f6}}
+.sino{font-size:4rem;transform-origin:50% 0;animation:sino .8s ease-in-out infinite}
+@keyframes sino{0%,100%{transform:rotate(18deg)}50%{transform:rotate(-18deg)}}
+.fumaca{position:relative;width:6rem;height:3.5rem}
+.fumaca .onibus{position:absolute;left:0;bottom:0;font-size:2.2rem;line-height:1}
+.fumaca i{position:absolute;left:2.2rem;bottom:1.6rem;width:.9rem;height:.9rem;border-radius:50%;background:#94a3b8;opacity:0;animation:fumaca 1.8s ease-out infinite}
+.fumaca i:nth-of-type(2){animation-delay:.6s}.fumaca i:nth-of-type(3){animation-delay:1.2s}
+@keyframes fumaca{0%{opacity:.9;transform:scale(.5)}100%{opacity:0;transform:translate(1.5rem,-1.8rem) scale(2)}}
+/* Modo escuro OLED */
+html.dark,html.dark body,.dark #telaLogin,.dark #telaCarregamento{background:#000!important}
+.dark body{color:#d4d4d8!important}
+.dark .card,.dark .vazio,.dark .dark\:bg-slate-800,.dark #modalPerfil>div,.dark #tourConteudo{background-color:#0c0c0e!important;border-color:#1f1f23!important}
+.dark .inp,.dark .dark\:bg-slate-900,.dark .dark\:bg-slate-700{background-color:#161619!important;border-color:#27272a!important}
+.dark header,.dark header.scrolled,.dark .glass-nav{background:rgba(0,0,0,.92)!important;border-color:#18181b!important}
+.dark .glass-dock{background:rgba(10,10,12,.92);border-color:#232327}
 </style>
 <div id="telaChamado"></div>
 <script>
@@ -1841,8 +1860,19 @@ Object.assign(SVG_ICONS, {
     if (!ehAdmin()) return;
     const { error } = await supabaseClient.from('ordens').update({ status, analisado_por: nomeAtual() }).eq('id', id);
     if (error) return falha('atualizar OS', error);
-    toast('OS: ' + ST[status][0]); sincronizar();
+    toast('OS: ' + ST[status][0]); carimbar(status); sincronizar();
   };
+
+  function carimbar(status) {
+    const c = { liberado: ['PODE RODAR', '#059669'], manutencao: ['OFICINA', '#ca8a04'], parado: ['PT', '#dc2626'] }[status];
+    if (!c) return;
+    const el = document.createElement('div');
+    el.className = 'carimbo';
+    el.innerHTML = `<span style="color:${c[1]}">${c[0]}</span>`;
+    document.body.appendChild(el);
+    if (navigator.vibrate) navigator.vibrate(80);
+    setTimeout(() => el.remove(), 1600);
+  }
 
   function renderOs() {
     const botao = (o, s, cor, t) => `<button class="bt ${cor}" onclick="mudarOs('${o.id}','${s}')">${t}</button>`;
@@ -1851,6 +1881,7 @@ Object.assign(SVG_ICONS, {
         <div class="flex justify-between gap-2"><strong>Carro ${esc(o.carro)}</strong><span class="text-xs font-black">${s[0]}</span></div>
         <div class="text-xs font-bold">${esc(o.problema)}</div>
         <p class="text-xs">${esc(o.descricao)}</p>
+        ${o.status === 'parado' ? '<div class="fumaca" aria-hidden="true"><span class="onibus">🚌</span><i></i><i></i><i></i></div>' : ''}
         <div class="text-[10px] text-slate-400">${esc(o.autor)} em ${esc(o.data_br)} às ${esc(o.hora_br)}${o.analisado_por ? '. Analisado por ' + esc(o.analisado_por) : ''}</div>
         ${ehAdmin() ? `<button class="del" onclick="remover('ordens','${o.id}','Excluir esta OS? Não dá para desfazer.')">${svgIcon('trash')} Excluir OS</button>` : ''}
         ${ehAdmin() && o.status !== 'resolvido' ? `<div class="flex flex-wrap gap-2">
@@ -1904,7 +1935,7 @@ Object.assign(SVG_ICONS, {
     if (!c) { tela.style.display = 'none'; chamadoAtual = null; return; }
     if (chamadoAtual === c.id) return;
     chamadoAtual = c.id;
-    tela.innerHTML = `<div class="space-y-4 max-w-sm"><h2 class="text-2xl font-black">A administração está chamando você</h2><p>${esc(c.mensagem)}</p><button id="btnCiente" class="bt verde" style="font-size:1rem">Estou ciente</button></div>`;
+    tela.innerHTML = `<div class="space-y-4 max-w-sm"><div class="sirene" aria-hidden="true"></div><div class="sino" aria-hidden="true">🔔</div><h2 class="text-2xl font-black">A administração está chamando você</h2><p>${esc(c.mensagem)}</p><button id="btnCiente" class="bt verde" style="font-size:1rem">Estou ciente</button></div>`;
     tela.style.display = 'flex';
     if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
     $('btnCiente').onclick = async () => {
