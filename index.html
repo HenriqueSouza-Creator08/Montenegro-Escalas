@@ -459,7 +459,7 @@
     </div>
 
     <footer class="mt-12 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4 pb-8">
-      <div class="font-semibold">Viação Montenegro • Versão do App: <strong>v2.7.1</strong></div>
+      <div class="font-semibold">Viação Montenegro • Versão do App: <strong>v2.8.1</strong></div>
       <div class="flex items-center gap-4">
         <a href="https://www.instagram.com/grupo.souza_/" target="_blank" rel="noopener" class="hover:text-blue-500 font-bold"><i data-ic="camera"></i> Instagram da Empresa</a><span>•</span>
         <a href="https://chat.whatsapp.com/FrHcSQKZ8ST77B0c5vTXJP" target="_blank" rel="noopener" class="hover:text-emerald-500 font-bold"><i data-ic="chat"></i> Grupo do WhatsApp</a>
@@ -2073,6 +2073,81 @@ html.dark,html.dark body,.dark #telaLogin,.dark #telaCarregamento{background:#00
     a.click();
   });
   setInterval(() => { botao.style.display = ehAdmin() ? '' : 'none'; }, 1000);
+})();
+</script>
+<style>
+.linha-mapa{position:relative;display:flex;min-width:max-content;padding:.5rem 0}
+.linha-mapa::before{content:"";position:absolute;left:3rem;right:3rem;top:1.35rem;height:.5rem;border-radius:1rem;background:var(--l)}
+.estacao{position:relative;width:6rem;text-align:center;font-size:.65rem;font-weight:700}
+.estacao b{display:block;width:1.7rem;height:1.7rem;margin:0 auto .3rem;border-radius:50%;border:4px solid #fff;background:var(--s)}
+.estacao.ativo b{animation:pulsa 1.6s ease-out infinite}
+@keyframes pulsa{0%{box-shadow:0 0 0 0 var(--s)}100%{box-shadow:0 0 0 .7rem transparent}}
+</style>
+<script>
+(function () {
+  // ===== Foto e nome do adm salvos no banco =====
+  const salvarOriginal = salvarFotoPerfil;
+  window.salvarFotoPerfil = async function (btn) {
+    if (ehAdmin()) {
+      const nome = $('perfilNomeInput').value.trim() || usuarioAtual.nomePersonalizado;
+      const { error } = await supabaseClient.from('perfis_admin')
+        .upsert({ email: usuarioAtual.email, nome, foto: fotos.perfil || usuarioAtual.foto || null });
+      if (error) return falha('salvar perfil', error);
+    }
+    return salvarOriginal(btn);
+  };
+  let perfilDe = null;
+  async function carregarPerfil() {
+    if (!usuarioAtual || !ehAdmin()) { perfilDe = null; return; }
+    const email = usuarioAtual.email;
+    if (perfilDe === email) return;
+    const { data, error } = await supabaseClient.from('perfis_admin').select('*').eq('email', email).limit(1);
+    if (error || !usuarioAtual || usuarioAtual.email !== email) return;
+    perfilDe = email;
+    if (!data || !data[0]) return;
+    usuarioAtual.foto = data[0].foto;
+    usuarioAtual.nomePersonalizado = data[0].nome || usuarioAtual.nomePersonalizado;
+    persistirUsuario(); aplicarSessao();
+  }
+  setInterval(carregarPerfil, 1500);
+
+  // ===== Mapa das linhas =====
+  $('abaPonto').insertAdjacentHTML('beforeend', '<div id="abaMapa" class="space-y-4"></div>');
+
+  const CORES = ['#88b822', '#38bdf8', '#f472b6', '#fb923c', '#a78bfa', '#2dd4bf'];
+  const ESTADOS = { servico: ['#22c55e', 'Em serviço'], almoco: ['#facc15', 'No almoço'], fim: ['#3b82f6', 'Encerrou'], sem: ['#71717a', 'Não bateu o ponto'] };
+
+  function desenhar() {
+    const el = $('abaMapa');
+    if (!usuarioAtual) { el.innerHTML = ''; return; }
+    const hoje = agora().data_br, linhas = {};
+    db.escalas.filter(escalaDeHoje).forEach(e => {
+      const nome = String(e.linha || 'Sem linha').trim();
+      (linhas[nome] = linhas[nome] || []).push(e);
+    });
+    const estado = motorista => {
+      const m = db.motoristas.find(m => semAcento(m.nome) === semAcento(motorista));
+      const p = m && db.pontos.find(p => semAcento(p.autor_email) === semAcento(m.email) && p.data_br === hoje);
+      if (!p) return ['sem', ''];
+      return [p.tipo === 'Fim de Turno' ? 'fim' : p.tipo === 'Saída para Almoço' ? 'almoco' : 'servico', p.hora_br];
+    };
+    el.innerHTML = '<h3 class="font-bold text-xl">Mapa das Linhas</h3><div class="flex flex-wrap gap-3 text-xs">' +
+      Object.values(ESTADOS).map(s => `<span><span style="color:${s[0]}">●</span> ${s[1]}</span>`).join('') + '</div>' +
+      (Object.keys(linhas).sort().map((nome, i) => `<div class="card p-5"><h4 class="font-black text-sm mb-2" style="color:${CORES[i % CORES.length]}">Linha ${esc(nome)}</h4>
+        <div class="overflow-x-auto"><div class="linha-mapa" style="--l:${CORES[i % CORES.length]}">${linhas[nome].map(e => {
+          const [s, hora] = estado(e.motorista);
+          return `<div class="estacao ${s === 'servico' ? 'ativo' : ''}" style="--s:${ESTADOS[s][0]}"><b></b>${esc(e.motorista)}<div class="text-slate-400">Carro ${esc(e.prefixo)}</div><div class="text-slate-400">${esc(hora)}</div></div>`;
+        }).join('')}</div></div></div>`).join('') || '<div class="vazio">Nenhuma escala para hoje.</div>');
+  }
+
+  const anterior = window.renderTudo;
+  let sig = '';
+  window.renderTudo = function (forcar) {
+    anterior(forcar);
+    const nova = JSON.stringify([!!usuarioAtual, agora().data_br, db.pontos.map(p => p.id), db.escalas.map(e => e.id), db.motoristas.length]);
+    if (nova !== sig) { sig = nova; desenhar(); }
+  };
+  sincronizar();
 })();
 </script>
 </html>
